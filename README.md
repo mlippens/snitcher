@@ -177,7 +177,8 @@ are mounted at their same absolute path rather than under a fixed `/workspace`.
 
 If the first folder has a `flake.nix` (or you pass `--flake REF`, which overrides), its
 devShell env is realised on the host with `nix print-dev-env` and sourced before the
-command, so its tools land on `PATH`. Two adjustments are made when sourcing it:
+command, so its tools land on `PATH`. On a non-Linux host (e.g. macOS) the flake is skipped with a
+warning: `nix` there would realise a darwin devShell, which the Linux container cannot run. Two adjustments are made when sourcing it:
 
 - **`PYTHONPATH` is unset** — the dev env points it at store python packages that would
   otherwise shadow a project's own `.venv` (e.g. a flake-provided pytest hiding the

@@ -121,6 +121,12 @@ flake_env() {
   if [ -z "$flake_ref" ]; then
     return
   fi
+  # A non-Linux host would realise a devShell for its own platform (e.g. darwin), which
+  # the Linux container cannot run.
+  if [ "$(uname -s)" != "Linux" ]; then
+    echo "warning: skipping flake ${flake_ref}: its devShell is only usable from a Linux host" >&2
+    return
+  fi
   if ! command -v nix >/dev/null 2>&1; then
     echo "error: flake detected but 'nix' is not installed on the host" >&2
     exit 1

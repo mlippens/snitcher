@@ -1,0 +1,41 @@
+FROM docker.io/library/debian:trixie-slim
+
+ARG NODE_VERSION=24.11.0
+ARG GLAB_VERSION=1.109.0
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends curl ca-certificates xz-utils bash-completion git \
+ && rm -rf /var/lib/apt/lists/* \
+ && arch="$(dpkg --print-architecture)" \
+ && case "$arch" in \
+      amd64) node_arch=x64 ;; \
+      arm64) node_arch=arm64 ;; \
+      *) echo "unsupported architecture: $arch" >&2; exit 1 ;; \
+    esac \
+ && curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-${node_arch}.tar.xz" -o /tmp/node.tar.xz \
+ && tar -xJf /tmp/node.tar.xz -C /usr/local --strip-components=1 \
+ && rm /tmp/node.tar.xz
+
+RUN curl -fsSL "https://gitlab.com/gitlab-org/cli/-/releases/v${GLAB_VERSION}/downloads/glab_${GLAB_VERSION}_linux_amd64.deb" -o /tmp/glab.deb \
+  && apt install --yes /tmp/glab.deb \
+  && rm /tmp/glab.deb
+
+# ponytail: world-writable home so the keep-id uid (host 1000) can write ~/.claude.json;
+# pin to a fixed uid if this ever needs tighter ownership.
+ENV HOME=/home/agent
+RUN mkdir -p /home/agent && chmod 777 /home/agent
+
+RUN install -d -m 755 /etc/claude-code \
+ && printf '%s\n' '{ "enabledPlugins": { "gitkraken-hooks@gitkraken": false } }' \
+      > /etc/claude-code/managed-settings.json
+
+ARG CLAUDE_CODE_VERSION=latest
+# claude-code-acp: Agent Client Protocol adapter so editors (Zed) can drive the sealed agent
+# over stdio — see README "Editor integration". Same layer, so it refreshes with claude-code.
+RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" @zed-industries/claude-code-acp \
+ && npm cache clean --force
+
+COPY bashrc /home/agent/.bashrc
+
+WORKDIR /workspace
+CMD ["bash"]

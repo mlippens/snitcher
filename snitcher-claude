@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -eo pipefail
+
+here="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+
+if [ "$#" -gt 0 ] && [ "${1#/}" != "$1" ]; then
+  shift
+fi
+
+workspace="$PWD"
+if command -v git >/dev/null 2>&1; then
+  if git_common_dir="$(git -C "$PWD" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; then
+    if [ "$(basename "$git_common_dir")" = ".git" ]; then
+      main_checkout="$(dirname "$git_common_dir")"
+      workspace="$(dirname "$main_checkout")"
+    fi
+  fi
+fi
+
+if [ "$workspace" = "/" ] || [ "$workspace" = "$HOME" ]; then
+  echo "snitcher-claude: refusing to mount ${workspace}; mounting only ${PWD}" >&2
+  workspace="$PWD"
+fi
+
+if [ "$workspace" = "$PWD" ]; then
+  exec "${here}/snitcher" "$PWD" -- claude "$@"
+fi
+exec "${here}/snitcher" "$PWD" "$workspace" -- claude --add-dir "$workspace" "$@"

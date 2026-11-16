@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Run a command sealed in a podman container that can reach only the hosts on the proxy
+# allowlist (~/.config/snitcher/tinyproxy-filter) and nothing else off-net — every outbound CONNECT is logged.
+# See README.md for usage, the .snitcher.toml format, and the design rationale.
+
+# Resolve symlinks so an installed launcher (e.g. ~/.local/bin/snitcher -> the data dir)
+# still finds its sibling files (lib.bash, Containerfiles, the toml parser).
+here="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+source "${here}/lib.bash"
+
+# --- parse args: --flake REF, folders, then command args after `--` ---
+folders=()
+cmd_args=()
+flake_override=""
+egress_open=0
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --) shift; cmd_args=("$@"); break ;;
+    --flake)
+      if [ "$#" -lt 2 ]; then echo "error: --flake needs a value" >&2; exit 2; fi
+      flake_override="$2"; shift 2 ;;
+    --open) egress_open=1; shift ;;
+    *) folders+=("$1"); shift ;;
+  esac
+done
+
+# --- preconditions ---
+if [ "${#folders[@]}" -eq 0 ]; then
+  echo "usage: $0 [--flake REF] [--open] FOLDER [FOLDER...] [-- command args...]" >&2
+  exit 2
+fi
+for f in "${folders[@]}"; do
+  if [ ! -d "$f" ]; then
+    echo "error: not a directory: $f" >&2
+    exit 1
+  fi
+done
+if [ ! -d "${HOME}/.claude" ]; then
+  echo "error: ${HOME}/.claude not found — claude is not authed on this host" >&2
+  exit 1
+fi
+
+# --- (re)build the shared images; the layer cache makes this instant when unchanged ---
+build_images
+
+# --- unique id so any number of instances can run at once, each fully isolated ---
+id="$(od -An -N4 -tx1 /dev/urandom | tr -d ' ')"
+net_internal="snitcher-${id}-internal"
+net_egress="snitcher-${id}-egress"
+proxy="snitcher-${id}-proxy"
+agent="snitcher-${id}-agent"
+
+# Sidecar containers (from .snitcher.toml) are collected here for teardown. Declared
+# before the trap so it is always defined when teardown runs.
+extra_containers=()
+
+# Tear this instance down on exit: containers first (detaches them from the networks),
+# then the networks, plus any throwaway temp files. Guards cover vars set further down.
+teardown() {
+  rm -f "${cfg_copy:-}" "${env_script:-}"
+  podman rm -f "$agent" "$proxy" "${extra_containers[@]}" >/dev/null 2>&1 || true
+  podman network rm "$net_internal" "$net_egress" >/dev/null 2>&1 || true
+}
+trap teardown EXIT
+
+# --- per-instance networks + the proxy sidecar (the only path out) ---
+setup_networks
+if [ "$egress_open" = "1" ]; then
+  echo "snitcher: --open set — egress allowlist DISABLED, all hosts reachable (still logged, still sealed to mounted folders)" >&2
+fi
+start_proxy
+
+# --- assemble the agent container's mounts and env ---
+mounts=()
+workdir=""
+compute_mounts
+
+cfg_mount=()
+cfg_copy_mount
+
+nix_mounts=()
+nix_setup=""
+nix_store_mounts
+flake_env
+
+extra_env=()
+load_snitcher_toml
+
+# Default: drop into an interactive bash shell (the bundled image has claude on PATH). If
+# args were given after `--`, run that command instead (e.g. -- claude -p "prompt").
+# Absolute /bin/bash because a flake devShell puts Nix's minimal bash first on PATH
+# (see README).
+launch='exec /bin/bash'
+if [ "${#cmd_args[@]}" -gt 0 ]; then
+  launch='exec "$@"'
+fi
+run_cmd=(bash -c "${nix_setup}${launch}" snitcher "${cmd_args[@]}")
+
+# Allocate a TTY only when we actually have one (so `-- ... -p ...` works headless).
+tty_flags=(-i)
+if [ -t 0 ]; then
+  tty_flags+=(-t)
+fi
+
+# --- run the command in the first folder, sealed ---
+podman run --rm "${tty_flags[@]}" \
+  --name "$agent" \
+  --network "$net_internal" \
+  --userns=keep-id \
+  --cap-drop=ALL \
+  -e "HTTPS_PROXY=http://${proxy}:8888" \
+  -e "HTTP_PROXY=http://${proxy}:8888" \
+  -e NO_PROXY=localhost,127.0.0.1 \
+  -e CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
+  "${extra_env[@]}" \
+  -v "${HOME}/.claude:/home/agent/.claude" \
+  -v "${HOME}/.claude:${HOME}/.claude" \
+  "${cfg_mount[@]}" \
+  "${nix_mounts[@]}" \
+  "${mounts[@]}" \
+  -w "$workdir" \
+  snitcher-agent "${run_cmd[@]}"

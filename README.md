@@ -47,6 +47,12 @@ Requires `podman` on the host. The bundled image expects an authed Claude
 `~/.claude.json` is mounted as a throwaway **copy** so the container does not fight the
 live host session over that file.
 
+On macOS, Claude Code keeps its login in the Keychain, so `~/.claude` has no credentials.
+Create a long-lived token with `claude setup-token` and export it as
+`CLAUDE_CODE_OAUTH_TOKEN`; snitcher forwards it into the container. Do not copy the Keychain
+login into the container: refresh tokens work only once, so a refresh in the container logs
+out the host session.
+
 ## Egress allowlist
 
 The proxy denies all hosts by default and permits only hosts that match the allowlist in

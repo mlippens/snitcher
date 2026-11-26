@@ -17,8 +17,18 @@ latest_claude_code_version() {
   printf '%s\n' "$version"
 }
 
+# The build log shows only when a build fails: a cached build is quick and says nothing new.
+quiet_build() {
+  local log status=0
+  log="$(mktemp)"
+  podman build "$@" >"$log" 2>&1 || status=$?
+  if [ "$status" -ne 0 ]; then cat "$log" >&2; fi
+  rm -f "$log"
+  return "$status"
+}
+
 build_images() {
-  podman build -t snitcher-proxy -f "${here}/Containerfile.proxy" "${here}" >&2
+  quiet_build -t snitcher-proxy -f "${here}/Containerfile.proxy" "${here}"
 
   local claude_args=()
   local claude_version
@@ -28,8 +38,11 @@ build_images() {
     echo "snitcher: warning: could not query the latest claude-code version, using the cached image" >&2
   fi
 
-  podman build -t snitcher-agent "${claude_args[@]}" \
-    -f "${here}/Containerfile.agent" "${here}" >&2
+  if ! podman image exists snitcher-agent; then
+    echo "snitcher: building the agent image (first run, takes a few minutes)..." >&2
+  fi
+  quiet_build -t snitcher-agent "${claude_args[@]}" \
+    -f "${here}/Containerfile.agent" "${here}"
 }
 
 setup_networks() {

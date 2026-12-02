@@ -165,13 +165,20 @@ Before the first sealed Codex run on a machine:
 
 The image also ships the [Codex CLI](https://www.npmjs.com/package/@openai/codex), refreshed on every
 launch like Claude Code. `~/.codex` (login, config, sessions) is mounted read-write when it exists, at
-`/home/agent/.codex` and at its host path, as `~/.claude` is. So sessions started in the container show
-in the host's Codex history, and `codex resume` works on either side.
+`/home/agent/.codex` and at its host path, as `~/.claude` is. So the container uses the host's login and
+config, and writes its session files next to the host's.
 
 Codex must keep its login in `~/.codex/auth.json`, not in the macOS Keychain: set
 `cli_auth_credentials_store = "file"` in `~/.codex/config.toml` and log in again. Unlike Claude Code's
 Keychain login, the file is shared with the container, so a token refresh in the container also updates
 the host's login.
+
+Codex's SQLite databases (sessions of newer Codex versions, memories, goals) are not shared: in the
+container they are in `~/.codex/snitcher` (`CODEX_SQLITE_HOME`), which only containers use. SQLite's locks and
+WAL index do not work between the host and the podman VM, so a sealed Codex and the host's Codex writing the same
+database could damage it. As a result, the host's `codex resume` does not find a session that started sealed, and
+the reverse: resume each session the way it started. Sealed runs do share their databases with each other; on
+macOS they all run in the same podman VM, where SQLite's locks work.
 
 `snitcher-codex` runs `codex` sealed, like `snitcher-claude` runs `claude` (same script, same mounts).
 It passes `--sandbox danger-full-access`: Codex's own sandbox (bubblewrap) cannot start in a container

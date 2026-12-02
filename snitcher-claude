@@ -2,6 +2,13 @@
 set -eo pipefail
 
 here="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+# snitcher-claude runs claude, snitcher-codex runs codex: one script, named after the agent it runs.
+agent="$(basename "${BASH_SOURCE[0]}")"
+agent="${agent#snitcher-}"
+case "$agent" in
+  claude|codex) ;;
+  *) echo "snitcher-${agent}: unknown agent ${agent}" >&2; exit 2 ;;
+esac
 
 if [ "$#" -gt 0 ] && [ "${1#/}" != "$1" ]; then
   shift
@@ -18,11 +25,22 @@ if command -v git >/dev/null 2>&1; then
 fi
 
 if [ "$workspace" = "/" ] || [ "$workspace" = "$HOME" ]; then
-  echo "snitcher-claude: refusing to mount ${workspace}; mounting only ${PWD}" >&2
+  echo "snitcher-${agent}: refusing to mount ${workspace}; mounting only ${PWD}" >&2
   workspace="$PWD"
 fi
 
-if [ "$workspace" = "$PWD" ]; then
-  exec "${here}/snitcher" "$PWD" -- claude "$@"
+# Codex's own sandbox (bubblewrap) cannot start in the container (no capabilities), so Codex runs without it.
+# The container is its sandbox: only the mounted folders, only the allowlisted hosts. Same as Claude Code.
+# With full access, Codex needs no --add-dir for the workspace.
+if [ "$agent" = codex ]; then
+  set -- --sandbox danger-full-access "$@"
 fi
-exec "${here}/snitcher" "$PWD" "$workspace" -- claude --add-dir "$workspace" "$@"
+
+if [ "$workspace" = "$PWD" ]; then
+  exec "${here}/snitcher" "$PWD" -- "$agent" "$@"
+fi
+add_dir=(--add-dir "$workspace")
+if [ "$agent" = codex ]; then
+  add_dir=()
+fi
+exec "${here}/snitcher" "$PWD" "$workspace" -- "$agent" "${add_dir[@]}" "$@"

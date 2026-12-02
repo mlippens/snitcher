@@ -16,11 +16,11 @@ first one, and tears everything down on exit.
 ## Install
 
 ```sh
-./install.sh   # copies the bundle to ~/.local/share/snitcher, symlinks ~/.local/bin/snitcher{,-claude}
+./install.sh   # copies the bundle to ~/.local/share/snitcher, symlinks ~/.local/bin/snitcher{,-claude,-codex}
 ```
 
 Assumes `~/.local/bin` is on `PATH`. Re-run to update; uninstall with
-`rm ~/.local/bin/snitcher ~/.local/bin/snitcher-claude && rm -rf ~/.local/share/snitcher`.
+`rm ~/.local/bin/snitcher ~/.local/bin/snitcher-claude ~/.local/bin/snitcher-codex && rm -rf ~/.local/share/snitcher`.
 
 ## Usage
 
@@ -64,7 +64,14 @@ first install and never overwrites it afterwards. The default list:
 ^api\.anthropic\.com$
 ^platform\.claude\.com$
 ^mcp\.slack\.com$
+^api\.openai\.com$
+^chatgpt\.com$
+^auth\.openai\.com$
 ```
+
+The last three are for Codex (its API, the ChatGPT backend it uses with a ChatGPT login, and the login
+refresh). An allowlist installed before Codex support does not have them: `install.sh` never changes an
+existing file, so add them by hand.
 
 Add a line per host you want reachable. The file is mounted read-only into the proxy
 container at `/etc/tinyproxy/filter` (the path `tinyproxy.conf` reads), so changes apply on
@@ -140,15 +147,35 @@ Known limits:
 - The `/ide` integration (running `claude` in a terminal) does not work: it connects to a
   websocket on the host, which the sealed container cannot reach.
 
+## Codex
+
+The image also ships the [Codex CLI](https://www.npmjs.com/package/@openai/codex), refreshed on every
+launch like Claude Code. `~/.codex` (login, config, sessions) is mounted read-write when it exists, at
+`/home/agent/.codex` and at its host path, as `~/.claude` is. So sessions started in the container show
+in the host's Codex history, and `codex resume` works on either side.
+
+Codex must keep its login in `~/.codex/auth.json`, not in the macOS Keychain: set
+`cli_auth_credentials_store = "file"` in `~/.codex/config.toml` and log in again. Unlike Claude Code's
+Keychain login, the file is shared with the container, so a token refresh in the container also updates
+the host's login.
+
+`snitcher-codex` runs `codex` sealed, like `snitcher-claude` runs `claude` (same script, same mounts).
+It passes `--sandbox danger-full-access`: Codex's own sandbox (bubblewrap) cannot start in a container
+without capabilities, and every command would fail. The container is the sandbox instead: Codex sees
+only the mounted folders and reaches only the allowlisted hosts. For the same reason it passes no
+`--add-dir`. `CODEX_INTERNAL_ORIGINATOR_OVERRIDE` is forwarded when set (a launcher such as Moderateset
+uses it to recognise the session it started).
+
 ## Files
 
 | File | Role |
 | --- | --- |
 | `snitcher` | Entrypoint: arg parsing, preconditions, orchestration, teardown trap. |
 | `snitcher-claude` | VS Code `claudeProcessWrapper`: runs `claude` sealed in the workspace folder, with the repository's parent directory mounted. |
+| `snitcher-codex` | Symlink to `snitcher-claude`: the same, for `codex` (see Codex). |
 | `lib.bash` | Sourced helpers (build, networks, mounts, nix, `.snitcher.toml`). |
 | `parse-snitcher-toml.py` | Parses `.snitcher.toml` into a token stream for `lib.bash`. |
-| `Containerfile.agent` | The agent image (Debian + nodejs + claude-code + the ACP adapter). |
+| `Containerfile.agent` | The agent image (Debian + nodejs + claude-code + the ACP adapter + codex). |
 | `Containerfile.proxy` | The egress proxy image (tinyproxy). |
 | `tinyproxy.conf` / `filter` | Proxy config + the default hostname allowlist (seeded once to `~/.config/snitcher/tinyproxy-filter`). |
 | `bashrc` | Interactive shell setup inside the agent container. |

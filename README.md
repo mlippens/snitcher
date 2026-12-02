@@ -149,6 +149,20 @@ Known limits:
 
 ## Codex
 
+Before the first sealed Codex run on a machine:
+
+1. Run `install.sh` from a checkout with Codex support. It installs `snitcher-codex` and the new image files.
+2. Add the Codex hosts to your allowlist (`~/.config/snitcher/tinyproxy-filter`). `install.sh` does not change an
+   existing allowlist, so an allowlist from before Codex support does not have them:
+
+   ```
+   ^api\.openai\.com$
+   ^chatgpt\.com$
+   ^auth\.openai\.com$
+   ```
+
+3. Make Codex keep its login in `~/.codex/auth.json` (see below), and log in with `codex login`.
+
 The image also ships the [Codex CLI](https://www.npmjs.com/package/@openai/codex), refreshed on every
 launch like Claude Code. `~/.codex` (login, config, sessions) is mounted read-write when it exists, at
 `/home/agent/.codex` and at its host path, as `~/.claude` is. So sessions started in the container show

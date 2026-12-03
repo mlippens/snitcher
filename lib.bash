@@ -5,9 +5,10 @@
 # extra_containers) and set globals (workdir, cfg_copy, env_script, nix_setup). Kept as
 # plain globals: this is one launcher's internals, not a reusable library.
 
-latest_claude_code_version() {
+# Latest version of an npm package ($1), from the registry. The sealed agent cannot reach npm, so the host asks.
+latest_npm_version() {
   local metadata version
-  if ! metadata="$(curl -fsSL --max-time 10 https://registry.npmjs.org/@anthropic-ai/claude-code/latest)"; then
+  if ! metadata="$(curl -fsSL --max-time 10 "https://registry.npmjs.org/$1/latest")"; then
     return 1
   fi
   version="$(printf '%s' "$metadata" | grep -o '"version":"[^"]*"' | head -n 1 | cut -d '"' -f 4)"
@@ -30,18 +31,23 @@ quiet_build() {
 build_images() {
   quiet_build -t snitcher-proxy -f "${here}/Containerfile.proxy" "${here}"
 
-  local claude_args=()
-  local claude_version
-  if claude_version="$(latest_claude_code_version)"; then
-    claude_args+=(--build-arg "CLAUDE_CODE_VERSION=${claude_version}")
+  local version_args=()
+  local version
+  if version="$(latest_npm_version @anthropic-ai/claude-code)"; then
+    version_args+=(--build-arg "CLAUDE_CODE_VERSION=${version}")
   else
     echo "snitcher: warning: could not query the latest claude-code version, using the cached image" >&2
+  fi
+  if version="$(latest_npm_version @openai/codex)"; then
+    version_args+=(--build-arg "CODEX_VERSION=${version}")
+  else
+    echo "snitcher: warning: could not query the latest codex version, using the cached image" >&2
   fi
 
   if ! podman image exists snitcher-agent; then
     echo "snitcher: building the agent image (first run, takes a few minutes)..." >&2
   fi
-  quiet_build -t snitcher-agent "${claude_args[@]}" \
+  quiet_build -t snitcher-agent "${version_args[@]}" \
     -f "${here}/Containerfile.agent" "${here}"
 }
 

@@ -1,3 +1,6 @@
 ^api\.anthropic\.com$
 ^platform\.claude\.com$
 ^mcp\.slack\.com$
+^api\.openai\.com$
+^chatgpt\.com$
+^auth\.openai\.com$

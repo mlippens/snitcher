@@ -47,6 +47,12 @@ Requires `podman` on the host. The bundled image expects an authed Claude
 `~/.claude.json` is mounted as a throwaway **copy** so the container does not fight the
 live host session over that file.
 
+On macOS, Claude Code keeps its login in the Keychain, so `~/.claude` has no credentials.
+Create a long-lived token with `claude setup-token` and export it as
+`CLAUDE_CODE_OAUTH_TOKEN`; snitcher forwards it into the container. Do not copy the Keychain
+login into the container: refresh tokens work only once, so a refresh in the container logs
+out the host session.
+
 ## Egress allowlist
 
 The proxy denies all hosts by default and permits only hosts that match the allowlist in
@@ -177,7 +183,8 @@ are mounted at their same absolute path rather than under a fixed `/workspace`.
 
 If the first folder has a `flake.nix` (or you pass `--flake REF`, which overrides), its
 devShell env is realised on the host with `nix print-dev-env` and sourced before the
-command, so its tools land on `PATH`. Two adjustments are made when sourcing it:
+command, so its tools land on `PATH`. On a non-Linux host (e.g. macOS) the flake is skipped with a
+warning: `nix` there would realise a darwin devShell, which the Linux container cannot run. Two adjustments are made when sourcing it:
 
 - **`PYTHONPATH` is unset** — the dev env points it at store python packages that would
   otherwise shadow a project's own `.venv` (e.g. a flake-provided pytest hiding the

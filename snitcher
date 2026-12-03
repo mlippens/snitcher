@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Bash < 4.4 treats an empty "${arr[@]}" as unbound under `set -u` (macOS ships 3.2).
+if [ "${BASH_VERSINFO[0]}" -lt 4 ] || { [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${BASH_VERSINFO[1]}" -lt 4 ]; }; then
+  echo "error: snitcher needs bash >= 4.4 (running ${BASH_VERSION}); on macOS: brew install bash, and put it first on PATH" >&2
+  exit 1
+fi
+
 # Run a command sealed in a podman container that can reach only the hosts on the proxy
 # allowlist (~/.config/snitcher/tinyproxy-filter) and nothing else off-net — every outbound CONNECT is logged.
 # See README.md for usage, the .snitcher.toml format, and the design rationale.
@@ -87,6 +93,13 @@ flake_env
 
 extra_env=()
 load_snitcher_toml
+
+# On macOS, Claude Code keeps its login in the Keychain, which the container cannot read. A long-lived
+# token from `claude setup-token` in CLAUDE_CODE_OAUTH_TOKEN logs the agent in instead. `-e NAME` takes
+# the value from this environment, so the token never appears in a command line.
+if [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
+  extra_env+=(-e CLAUDE_CODE_OAUTH_TOKEN)
+fi
 
 # Default: drop into an interactive bash shell (the bundled image has claude on PATH). If
 # args were given after `--`, run that command instead (e.g. -- claude -p "prompt").

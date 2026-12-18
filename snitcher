@@ -100,6 +100,22 @@ load_snitcher_toml
 if [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
   extra_env+=(-e CLAUDE_CODE_OAUTH_TOKEN)
 fi
+# Set by a launcher that names the Codex session it starts (e.g. Moderateset); Codex records it in the session.
+if [ -n "${CODEX_INTERNAL_ORIGINATOR_OVERRIDE:-}" ]; then
+  extra_env+=(-e CODEX_INTERNAL_ORIGINATOR_OVERRIDE)
+fi
+
+# Codex keeps its login (auth.json), config and sessions in ~/.codex. Mounted read-write, like ~/.claude:
+# sessions then show on the host, and a token refresh in the container updates the host's login too.
+# Mounted twice for the same reason as ~/.claude (absolute host paths in its config).
+# Codex's SQLite databases go to ~/.codex/snitcher, which only containers use: SQLite's locks and WAL index do not
+# work between the host and the podman VM (macOS), so a container and the host's Codex must never write the same database.
+# Sessions started in the container are therefore in that database, not in the host's (resume them sealed).
+codex_mounts=()
+if [ -d "${HOME}/.codex" ]; then
+  mkdir -p "${HOME}/.codex/snitcher"
+  codex_mounts=(-v "${HOME}/.codex:/home/agent/.codex" -v "${HOME}/.codex:${HOME}/.codex" -e "CODEX_SQLITE_HOME=${HOME}/.codex/snitcher")
+fi
 
 # Default: drop into an interactive bash shell (the bundled image has claude on PATH). If
 # args were given after `--`, run that command instead (e.g. -- claude -p "prompt").
@@ -130,6 +146,7 @@ podman run --rm "${tty_flags[@]}" \
   "${extra_env[@]}" \
   -v "${HOME}/.claude:/home/agent/.claude" \
   -v "${HOME}/.claude:${HOME}/.claude" \
+  "${codex_mounts[@]}" \
   "${cfg_mount[@]}" \
   "${nix_mounts[@]}" \
   "${mounts[@]}" \

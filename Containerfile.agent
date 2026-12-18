@@ -35,6 +35,11 @@ ARG CLAUDE_CODE_VERSION=latest
 RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" @zed-industries/claude-code-acp \
  && npm cache clean --force
 
+# Codex: its own layer, refreshed the same way (CODEX_VERSION from build_images).
+ARG CODEX_VERSION=latest
+RUN npm install -g "@openai/codex@${CODEX_VERSION}" \
+ && npm cache clean --force
+
 COPY bashrc /home/agent/.bashrc
 
 WORKDIR /workspace
